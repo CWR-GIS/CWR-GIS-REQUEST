@@ -1,0 +1,759 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Warner Robins GIS Request</title>
+<meta name="description" content="Request record drawings, GIS data or utility maps from the City of Warner Robins.">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{
+  --glass:rgba(250,251,253,.84); --solid:#fff; --field:rgba(255,255,255,.8);
+  --ink:#14181f; --soft:#4b5563; --line:rgba(20,24,31,.16); --edge:rgba(255,255,255,.75);
+  --accent:#0a62c9; --on-accent:#fff; --tint:rgba(10,98,201,.12); --bad:#b42318; --ok:#17713b;
+  --shadow:0 12px 40px rgba(0,0,0,.32); color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){
+  --glass:rgba(24,28,36,.82); --solid:#1c212b; --field:rgba(255,255,255,.08);
+  --ink:#f3f5f8; --soft:#b6bfcc; --line:rgba(255,255,255,.18); --edge:rgba(255,255,255,.16);
+  --accent:#6cb2ff; --on-accent:#06182c; --tint:rgba(108,178,255,.18); --bad:#ff9d92; --ok:#7fdca0; color-scheme:dark}}
+:root[data-theme=dark]{
+  --glass:rgba(24,28,36,.82); --solid:#1c212b; --field:rgba(255,255,255,.08);
+  --ink:#f3f5f8; --soft:#b6bfcc; --line:rgba(255,255,255,.18); --edge:rgba(255,255,255,.16);
+  --accent:#6cb2ff; --on-accent:#06182c; --tint:rgba(108,178,255,.18); --bad:#ff9d92; --ok:#7fdca0; color-scheme:dark}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{font:16px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;color:var(--ink);background:#20252d;overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+#map{position:fixed;inset:0;background:#20252d}
+#map.drawing,#map.drawing .leaflet-interactive{cursor:crosshair}
+#map.picking{cursor:pointer}
+.glass{background:var(--glass);-webkit-backdrop-filter:blur(26px) saturate(170%);backdrop-filter:blur(26px) saturate(170%);border:1px solid var(--edge);box-shadow:var(--shadow)}
+
+#panel{position:fixed;z-index:1000;left:16px;top:16px;width:390px;max-height:calc(100% - 32px);border-radius:24px;display:flex;flex-direction:column;overflow:hidden}
+header{display:flex;align-items:center;gap:8px;padding:16px 14px 10px 20px}
+header h1{font-size:20px;line-height:1.2;margin:0;letter-spacing:-.01em}
+header p{margin:1px 0 0;font-size:13px;color:var(--soft)}
+header div{flex:1}
+.icon{width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:transparent;font-size:17px;line-height:1;flex:none}
+#fold{display:none}
+#steps{display:flex;gap:6px;padding:0 20px 12px;margin:0;list-style:none;font-size:13px;color:var(--soft)}
+#steps li{flex:1;border-top:3px solid var(--line);padding-top:6px}
+#steps li.on{border-color:var(--accent);color:var(--ink);font-weight:600}
+#steps li.done{border-color:var(--accent)}
+#body{overflow:auto;padding:4px 20px 16px;-webkit-overflow-scrolling:touch}
+footer{display:flex;gap:10px;padding:12px 20px calc(16px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+.btn{min-height:46px;padding:0 18px;border-radius:14px;border:1px solid var(--line);background:var(--field);font-weight:600}
+.btn.main{flex:1;background:var(--accent);border-color:transparent;color:var(--on-accent)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+
+.seg{display:flex;padding:3px;border-radius:14px;background:var(--tint);margin:12px 0 10px}
+.seg button{flex:1;min-height:42px;border:0;background:transparent;border-radius:11px;font-weight:600;color:var(--soft)}
+.seg button[aria-pressed=true]{background:var(--solid);color:var(--ink);box-shadow:0 1px 5px rgba(0,0,0,.2)}
+.seg.small{margin:0 0 10px}.seg.small button{min-height:36px;font-size:14px}
+label,legend{font-size:14px;font-weight:600;display:block;margin:0 0 5px;padding:0}
+label small,legend small{font-weight:400;color:var(--soft);font-size:13px}
+input:not([type=checkbox]),select,textarea{width:100%;min-height:46px;padding:10px 13px;border-radius:13px;border:1px solid var(--line);background:var(--field)}
+select option{background:var(--solid);color:var(--ink)}
+textarea{min-height:92px;resize:vertical;display:block}
+::placeholder{color:var(--soft);opacity:.85}
+.f{margin:0 0 14px}
+fieldset{border:0;padding:0;margin:0 0 14px;min-width:0}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.bad{border-color:var(--bad)!important}
+.err{color:var(--bad);font-size:13.5px;margin:5px 0 0}
+.hint{color:var(--soft);font-size:14px;margin:0 0 10px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips label{margin:0;font-weight:500;position:relative}
+.chips input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
+.chips span{display:block;padding:9px 14px;border-radius:12px;border:1px solid var(--line);background:var(--field)}
+.chips input:checked+span{background:var(--accent);color:var(--on-accent);border-color:transparent}
+.chips input:focus-visible+span{outline:3px solid var(--accent);outline-offset:2px}
+.check{display:flex;gap:10px;font-weight:400;align-items:flex-start;margin:0}
+.check input{width:22px;height:22px;flex:none;margin:0;accent-color:var(--accent)}
+.search{position:relative}
+#hits{background:var(--solid);border:1px solid var(--line);border-radius:14px;margin:6px 0 0;padding:5px;list-style:none;max-height:270px;overflow:auto}
+#hits li{padding:9px 11px;border-radius:10px;cursor:pointer;font-size:15px}
+#hits li small{display:block;color:var(--soft);font-size:13px}
+#hits li[aria-selected=true],#hits li:hover{background:var(--tint)}
+#hits li.none{cursor:default;color:var(--soft);background:none}
+#picked{list-style:none;margin:0 0 10px;padding:0}
+#picked li{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line);padding:6px 0;font-size:15px}
+#picked li div{flex:1;min-width:0}#picked small{display:block;color:var(--soft);font-size:13px}
+#picked button{border:0;background:none;color:var(--soft);width:40px;height:40px;font-size:20px;line-height:1}
+#status{margin:0;font-size:14px}
+#status.ok{color:var(--ok);font-weight:600}#status.no{color:var(--bad);font-weight:600}
+.note{font-size:13.5px;color:var(--soft);border-top:1px solid var(--line);margin:14px 0 0;padding-top:12px}
+.note b{color:var(--ink)}.note a{color:var(--accent)}
+.hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+#review{border-top:1px solid var(--line);margin:0 0 14px;padding:12px 0 0;font-size:14px;color:var(--soft)}
+#done{text-align:center;padding:14px 0}
+#done h2{font-size:24px;margin:0 0 6px}
+#done svg{width:58px;height:58px;color:var(--ok)}
+
+#hud{position:fixed;z-index:900;left:calc(50% + 203px);transform:translateX(-50%);bottom:30px;border-radius:18px;padding:10px 12px;display:flex;align-items:center;gap:12px;max-width:calc(100vw - 460px)}
+#hudtxt{min-width:178px;font-size:14px}
+#hudtxt b{display:block;font-size:16px;font-variant-numeric:tabular-nums}
+#hudtxt span{color:var(--soft)}
+#hudtxt.no span{color:var(--bad);font-weight:600}
+#meter{height:5px;border-radius:9px;background:var(--line);margin-top:6px;overflow:hidden}
+#meter i{display:block;height:100%;width:0;background:var(--accent)}
+.no #meter i{background:var(--bad)}
+#hud .btn{min-height:42px;padding:0 14px}
+#base{position:fixed;z-index:950;right:16px;top:16px;border-radius:16px;padding:4px;width:auto}
+#basebtn{border:0;background:none;border-radius:12px;min-height:38px;padding:0 13px;font-size:14px;font-weight:600;display:block;margin-left:auto}
+#basemenu{padding:6px;width:264px}
+#bases{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+#bases button{border:0;background:none;padding:0 0 3px;border-radius:12px;font-size:13px;color:var(--soft)}
+#bases button i{display:block;height:58px;border-radius:11px;background:#8b939e center/cover;margin-bottom:3px;border:2px solid transparent;background-clip:padding-box}
+#bases button[aria-pressed=true]{color:var(--ink);font-weight:600}
+#bases button[aria-pressed=true] i{border-color:var(--accent)}
+#basemenu .check{border-top:1px solid var(--line);margin-top:8px;padding-top:10px;font-size:14px}
+#zoomtip{position:fixed;z-index:890;top:16px;left:calc(50% + 203px);transform:translateX(-50%);border-radius:14px;padding:9px 15px;font-size:14px;font-weight:600;margin:0;pointer-events:none}
+#dry{position:fixed;z-index:1200;top:0;left:50%;transform:translateX(-50%);background:#ffd24a;color:#231a00;font-size:13px;font-weight:600;padding:3px 14px;border-radius:0 0 10px 10px}
+
+.h{border-radius:50%;background:#fff;border:3px solid #0a62c9;box-shadow:0 1px 5px rgba(0,0,0,.5)}
+.h.first{background:#ffd24a}
+.h.mid{opacity:.75;border-width:2px}
+.leaflet-bar{border:0!important;box-shadow:var(--shadow)!important}
+.leaflet-bar a{background:var(--solid)!important;color:var(--ink)!important;border-color:var(--line)!important}
+
+@media (max-width:760px){
+  #panel{left:0;right:0;bottom:0;top:auto;width:auto;max-height:62%;border-radius:24px 24px 0 0}
+  #panel.folded #body,#panel.folded #steps{display:none}
+  #fold{display:block}
+  header{padding:12px 12px 8px 18px}header h1{font-size:18px}
+  #steps,#body{padding-left:18px;padding-right:18px}
+  footer{padding:10px 18px calc(12px + env(safe-area-inset-bottom))}
+  #hud{left:10px;right:10px;transform:none;top:62px;bottom:auto;max-width:none}
+  #hudtxt{flex:1;min-width:0}
+  #base{top:10px;right:10px}
+  #zoomtip{top:14px;left:10px;transform:none;font-size:13px}
+  .leaflet-control-zoom{display:none}
+}
+@media (prefers-reduced-transparency:reduce){.glass{background:var(--solid);backdrop-filter:none;-webkit-backdrop-filter:none}}
+</style>
+</head>
+<body>
+<div id="map" aria-label="Map of the City of Warner Robins"></div>
+<div id="dry" hidden>Test mode: nothing is sent</div>
+
+<div id="base" class="glass">
+  <button type="button" id="basebtn" aria-expanded="false" aria-controls="basemenu">Basemap</button>
+  <div id="basemenu" hidden>
+    <div id="bases" role="group" aria-label="Basemap"></div>
+    <label class="check"><input type="checkbox" id="lines" checked><span>Parcel lines</span></label>
+  </div>
+</div>
+<p id="zoomtip" class="glass" hidden>Zoom in to see parcels</p>
+
+<div id="hud" class="glass" hidden>
+  <div id="hudtxt"><b id="hudA"></b><span id="hudB"></span><div id="meter"><i></i></div></div>
+  <button type="button" class="btn" id="undo">Undo</button>
+  <button type="button" class="btn" id="finish">Finish</button>
+  <button type="button" class="btn" id="clear">Clear</button>
+</div>
+
+<form id="panel" class="glass" novalidate>
+  <header>
+    <div><h1>GIS Request</h1><p>City of Warner Robins</p></div>
+    <button type="button" class="icon" id="theme" aria-label="Switch light or dark"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" style="display:block;margin:auto"><circle cx="9" cy="9" r="7.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 1.5a7.5 7.5 0 0 1 0 15z" fill="currentColor"/></svg></button>
+    <button type="button" class="icon" id="fold" aria-label="Collapse or expand panel" aria-expanded="true">▾</button>
+  </header>
+  <ol id="steps"><li>Where</li><li>What</li><li>Contact</li></ol>
+
+  <div id="body">
+    <section data-step="0">
+      <div class="search">
+        <label for="q">Find an address or parcel number</label>
+        <input id="q" type="search" autocomplete="off" placeholder="201 Willowbrook Ln" role="combobox" aria-expanded="false" aria-controls="hits" aria-autocomplete="list">
+        <ul id="hits" role="listbox" hidden></ul>
+      </div>
+      <div class="seg" role="group" aria-label="How to choose the area">
+        <button type="button" data-mode="parcel" aria-pressed="true">Pick parcels</button>
+        <button type="button" data-mode="draw" aria-pressed="false">Draw area</button>
+      </div>
+      <div class="seg small" id="shapes" role="group" aria-label="Shape" hidden>
+        <button type="button" data-shape="free" aria-pressed="true">Freeform</button>
+        <button type="button" data-shape="box" aria-pressed="false">Box</button>
+      </div>
+      <p class="hint" id="how"></p>
+      <ul id="picked"></ul>
+      <p id="status" role="status"></p>
+      <p class="note">City data covers the bright part of the map. The dimmed part has little to none.<br><b>For reference only, not a utility locate.</b> Always <a href="tel:811">call 811</a> or visit <a href="https://www.georgia811.com" target="_blank" rel="noopener">georgia811.com</a> before you dig.</p>
+    </section>
+
+    <section data-step="1" hidden>
+      <fieldset id="needs"><legend>What do you need?</legend><div class="chips"></div></fieldset>
+      <fieldset id="layers"><legend>For which systems? <small>(optional)</small></legend><div class="chips"></div></fieldset>
+      <div class="two">
+        <div class="f"><label for="fmt">File format</label><select id="fmt"></select></div>
+        <div class="f"><label for="by">Needed by <small>(optional)</small></label><input id="by" type="date"></div>
+      </div>
+      <div class="f"><label for="why">What is it for?</label><select id="why"></select></div>
+      <div class="f"><label for="notes">Details <small id="notesreq">(optional)</small></label>
+        <textarea id="notes" maxlength="1000" placeholder="Project name, street, plan numbers, anything that helps us find it"></textarea></div>
+    </section>
+
+    <section data-step="2" hidden>
+      <div class="f"><label for="name">Your name</label><input id="name" autocomplete="name" maxlength="100"></div>
+      <div class="f"><label for="email">Email</label><input id="email" type="email" autocomplete="email" maxlength="150"></div>
+      <div class="two">
+        <div class="f"><label for="phone">Phone <small>(optional)</small></label><input id="phone" type="tel" autocomplete="tel" maxlength="20"></div>
+        <div class="f"><label for="org">Company <small>(optional)</small></label><input id="org" autocomplete="organization" maxlength="100"></div>
+      </div>
+      <div class="hp" aria-hidden="true"><label for="website">Leave blank</label><input id="website" tabindex="-1" autocomplete="off"></div>
+      <div id="review"></div>
+      <label class="check"><input type="checkbox" id="agree"><span>I understand this information is for reference only and does not replace an 811 utility locate.</span></label>
+    </section>
+
+    <section data-step="3" id="done" hidden>
+      <svg viewBox="0 0 58 58" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="29" cy="29" r="25"/><path d="M18 30l8 8 15-18"/></svg>
+      <h2 tabindex="-1" id="donehead">Request received</h2>
+      <p id="donetxt"></p>
+    </section>
+    <p class="err" id="formerr" role="alert" hidden></p>
+  </div>
+
+  <footer>
+    <button type="button" class="btn" id="back" hidden>Back</button>
+    <button type="submit" class="btn main" id="next">Next</button>
+  </footer>
+</form>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+/* ===== SETTINGS ===== */
+const ORG = 'https://services6.arcgis.com/wtKwyZlCD3bY8Zh4/arcgis/rest/services/';
+const CFG = {
+  requests: ORG + 'GISRequests/FeatureServer/0',
+  coverage: ORG + 'GIS_Data_Availability_Polygon/FeatureServer/0',
+  parcels:  ORG + 'Base_Map_Polygon/FeatureServer/0',
+  maxShare: 0.25,          // largest request = 25% of the coverage area
+  coverageAcres: 29869,    // only used if the coverage layer can't be read
+  parcelZoom: 15,          // parcel lines show from this zoom in
+  extent: [[32.44, -83.75], [32.73, -83.42]],   // map limit until the coverage layer loads
+  maxParcels: 50,
+  maxPoints: 300,
+  needs:   ['Record drawings / as-builts', 'GIS data', 'Utility map', 'Something else'],
+  layers:  ['Water', 'Sewer', 'Parcels', 'Addresses'],
+  formats: ['Not sure', 'PDF', 'Shapefile', 'File geodatabase', 'CAD (DWG/DXF)', 'KMZ'],
+  reasons: ['Design or planning', 'Construction', 'Utility coordination', 'Property research', 'School or research', 'City staff', 'Other']
+};
+const DRY = new URLSearchParams(location.search).has('test');   // index.html?test shows the payload, sends nothing
+
+/* ===== HELPERS ===== */
+const $ = id => document.getElementById(id);
+const all = s => [...document.querySelectorAll(s)];
+const mobile = () => matchMedia('(max-width:760px)').matches;
+const SR = {wkid: 4326};
+const clean = s => String(s || '').replace(/[<>]/g, ' ').trim();   // the layer rejects anything that looks like HTML
+const fmtA = a => a < 10 ? a.toFixed(2) + ' acres' : a < 1280 ? Math.round(a).toLocaleString() + ' acres' : (a / 640).toFixed(1) + ' sq mi';
+
+async function api(url, params, signal) {
+  const ctl = signal ? null : new AbortController();
+  const t = ctl && setTimeout(() => ctl.abort(), 25000);
+  try {
+    const r = await fetch(url, {method: 'POST', body: new URLSearchParams({f: 'json', ...params}), signal: signal || ctl.signal});
+    const j = await r.json();
+    if (j.error) throw new Error((j.error.details && j.error.details[0]) || j.error.message || 'Service error');
+    return j;
+  } finally { clearTimeout(t); }
+}
+const toLL = ring => ring.map(p => [p[1], p[0]]);          // [lng,lat] -> [lat,lng]
+function signedAcres(ring) {                                // geodesic, [lng,lat]
+  const d = Math.PI / 180, R = 6378137; let s = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i], b = ring[(i + 1) % ring.length];
+    s += (b[0] - a[0]) * d * (2 + Math.sin(a[1] * d) + Math.sin(b[1] * d));
+  }
+  return s * R * R / 2 / 4046.8564224;
+}
+const acresOf = rings => Math.abs(rings.reduce((s, r) => s + signedAcres(r), 0));
+function inside(pt, rings) {
+  let hit = false;
+  for (const r of rings) for (let i = 0, j = r.length - 1; i < r.length; j = i++)
+    if ((r[i][1] > pt[1]) !== (r[j][1] > pt[1]) &&
+        pt[0] < (r[j][0] - r[i][0]) * (pt[1] - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) hit = !hit;
+  return hit;
+}
+function crosses(p) {                                       // self-intersection
+  const o = (a, b, c) => Math.sign((b[0]-a[0])*(c[1]-a[1]) - (b[1]-a[1])*(c[0]-a[0])), n = p.length;
+  for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) {
+    if (i === 0 && j === n - 1) continue;
+    const a = p[i], b = p[i+1], c = p[j], d = p[(j+1) % n];
+    if (o(a,b,c) !== o(a,b,d) && o(c,d,a) !== o(c,d,b)) return true;
+  }
+  return false;
+}
+
+/* ===== MAP ===== */
+const map = L.map('map', {center: [32.595, -83.64], zoom: 12, minZoom: 9, maxZoom: 21, maxBoundsViscosity: 1, zoomControl: false, preferCanvas: true});
+L.control.zoom({position: 'bottomright'}).addTo(map);
+const esri = (s, o) => L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/' + s + '/MapServer/tile/{z}/{y}/{x}',
+  Object.assign({maxNativeZoom: 19, maxZoom: 21, attribution: 'Tiles &copy; Esri'}, o));
+const roads = 'Reference/World_Transportation', places = 'Reference/World_Boundaries_and_Places', G = {maxNativeZoom: 16};
+/* name, layers, parcel line color */
+const BASES = [
+  ['Hybrid',  [esri('World_Imagery'), esri(roads), esri(places)], '#ffe08a'],
+  ['Imagery', [esri('World_Imagery')], '#ffe08a'],
+  ['Streets', [esri('World_Street_Map')], '#7a4b12'],
+  ['Topo',    [esri('World_Topo_Map')], '#7a4b12'],
+  ['Light',   [esri('Canvas/World_Light_Gray_Base', G), esri('Canvas/World_Light_Gray_Reference', G)], '#5b6675'],
+  ['Dark',    [esri('Canvas/World_Dark_Gray_Base', G), esri('Canvas/World_Dark_Gray_Reference', G)], '#e8c46a']
+];
+const THUMB = ['World_Imagery', 'World_Imagery', 'World_Street_Map', 'World_Topo_Map', 'Canvas/World_Light_Gray_Base', 'Canvas/World_Dark_Gray_Base'];
+let base = 0;
+function setBase(n) {
+  BASES[base][1].forEach(l => l.remove()); base = n; BASES[n][1].forEach(l => l.addTo(map));
+  all('#bases button').forEach((b, i) => b.setAttribute('aria-pressed', i === n));
+  cells.forEach(c => c.line && c.line.setStyle({color: BASES[n][2]}));
+}
+BASES.forEach(([name], i) => {
+  const b = document.createElement('button'), t = document.createElement('i'); b.type = 'button';
+  t.style.backgroundImage = `url(https://server.arcgisonline.com/ArcGIS/rest/services/${THUMB[i]}/MapServer/tile/14/6621/4385)`;
+  b.append(t, name); b.onclick = () => setBase(i); $('bases').append(b);
+});
+function baseMenu(v) { $('basemenu').hidden = !v; $('basebtn').setAttribute('aria-expanded', v); }
+$('basebtn').onclick = () => baseMenu($('basemenu').hidden);
+
+/* keep the map on the City: can't pan or zoom out past the coverage area */
+let home = CFG.extent;
+function lock() {
+  map.setMaxBounds(null); map.setMinZoom(3);
+  map.fitBounds(home, {...pads(), animate: false});
+  const view = map.getBounds(), h = L.latLngBounds(home);
+  map.setMinZoom(map.getZoom());
+  map.setMaxBounds(L.latLngBounds([
+    [Math.min(view.getSouth(), h.getSouth() - .02), Math.min(view.getWest(), h.getWest() - .02)],
+    [Math.max(view.getNorth(), h.getNorth() + .02), Math.max(view.getEast(), h.getEast() + .02)]]));
+}
+const pads = () => ({paddingTopLeft: mobile() ? [24, 130] : [430, 40], paddingBottomRight: mobile() ? [24, $('panel').offsetHeight + 20] : [40, 90]});
+function fit(rings, maxZoom) { map.fitBounds(L.latLngBounds(rings.flat().map(p => [p[1], p[0]])), {maxZoom, ...pads()}); }
+
+function relock(reset) {                                    // reset = go back to the full view
+  const c = map.getCenter(), z = map.getZoom(); lock();
+  if (!reset && z > map.getZoom()) map.setView(c, z, {animate: false});
+}
+
+/* coverage: dim everything outside it */
+let maxAcres = CFG.coverageAcres * CFG.maxShare;
+api(CFG.coverage + '/query', {where: '1=1', outFields: 'Shape__Area', outSR: 4326, maxAllowableOffset: 0.00002, geometryPrecision: 6})
+  .then(j => {
+    const ft = j.features.reduce((s, f) => s + (f.attributes.Shape__Area || 0), 0);
+    if (ft) maxAcres = ft / 43560 * CFG.maxShare;
+    const rings = j.features.flatMap(f => f.geometry.rings);
+    const world = [[-89, -179], [-89, 179], [89, 179], [89, -179]];
+    L.polygon([world, ...rings.map(toLL)], {interactive: false, color: '#fff', weight: 1.2, opacity: .7, fillColor: '#0b0f16', fillOpacity: .5}).addTo(map);
+    const ll = rings.flat(), b = L.latLngBounds(ll.map(p => [p[1], p[0]]));
+    home = [[b.getSouth(), b.getWest()], [b.getNorth(), b.getEast()]];
+    relock(!hasArea() && !S.pts.length && map.getZoom() <= map.getMinZoom());
+    refresh();
+  }).catch(e => console.warn('Coverage layer:', e));
+
+/* ===== STATE ===== */
+const S = {step: 0, mode: 'parcel', shape: 'free', parcels: new Map(), pts: [], closed: false, hist: [], cov: null, ver: 0, t0: Date.now()};
+const hasArea = () => S.mode === 'parcel' ? S.parcels.size > 0 : S.closed;
+function rings() {                                          // Esri rings for the request
+  if (S.mode === 'draw') {
+    const r = S.pts.slice(); if (signedAcres(r) < 0) r.reverse();   // outer ring must be clockwise
+    return [[...r, r[0]]];
+  }
+  const seen = new Set();                                   // stacked parcels share one shape: keep it once
+  return [...S.parcels.values()].flatMap(p => { const k = JSON.stringify(p.rings); return seen.has(k) ? [] : (seen.add(k), p.rings); });
+}
+const area = () => S.mode === 'draw' ? (S.pts.length > 2 ? acresOf([S.pts]) : 0)
+                                     : [...S.parcels.values()].reduce((s, p) => s + p.acres, 0);
+function problem() {
+  if (!hasArea()) return S.mode === 'draw' ? 'Finish your shape first.' : 'Pick at least one parcel, or draw an area.';
+  if (S.mode === 'draw' && crosses(S.pts)) return 'The outline crosses itself. Drag a corner to fix it.';
+  if (S.mode === 'draw' && area() < 0.001) return 'That area is too small.';
+  if (area() > maxAcres) return `Too large. The limit is ${fmtA(maxAcres)}.`;
+  if (S.cov === false) return 'This area is outside the City’s data coverage. Move it onto the bright part of the map.';
+  return '';
+}
+
+/* ===== AREA CHECK AGAINST COVERAGE ===== */
+let covTimer;
+function changed() {
+  S.cov = null; const v = ++S.ver; clearTimeout(covTimer);
+  if (hasArea() && !problem()) covTimer = setTimeout(() => checkCov(v), 350);
+  refresh();
+}
+async function checkCov(v = S.ver) {
+  try {
+    const j = await api(CFG.coverage + '/query', {where: '1=1', geometry: JSON.stringify({rings: rings(), spatialReference: SR}),
+      geometryType: 'esriGeometryPolygon', inSR: 4326, spatialRel: 'esriSpatialRelIntersects', returnCountOnly: true});
+    if (v === S.ver) S.cov = j.count > 0;
+  } catch (e) { if (v === S.ver) S.cov = 'unknown'; }       // don't block people if the check itself is down
+  if (v === S.ver) refresh();
+}
+
+/* ===== PARCELS ===== */
+const parcelFields = 'OBJECTID,Parcel_No,Address,City';
+const cells = new Map();                                    // parcel lines load in map squares and are kept
+const cellY = lat => { const r = Math.sin(lat * Math.PI / 180); return Math.floor((.5 - Math.log((1 + r) / (1 - r)) / (4 * Math.PI)) * 2 ** 15); };
+const cellX = lng => Math.floor((lng + 180) / 360 * 2 ** 15);
+const cellLat = y => 180 / Math.PI * Math.atan(Math.sinh(Math.PI * (1 - 2 * y / 2 ** 15)));
+const cellLng = x => x / 2 ** 15 * 360 - 180;
+async function loadCell(c, x, y) {
+  c.busy = true; let got = [], more = true;
+  try {
+    while (more && got.length < 10000) {
+      const j = await api(CFG.parcels + '/query', {where: '1=1', outFields: 'OBJECTID', outSR: 4326, inSR: 4326, geometryPrecision: 6, maxAllowableOffset: 0.000005,
+        geometryType: 'esriGeometryEnvelope', spatialRel: 'esriSpatialRelIntersects', orderByFields: 'OBJECTID', resultOffset: got.length,
+        geometry: JSON.stringify({xmin: cellLng(x), ymin: cellLat(y + 1), xmax: cellLng(x + 1), ymax: cellLat(y), spatialReference: SR})});
+      got = got.concat(j.features); more = !!j.exceededTransferLimit && j.features.length > 0;
+    }
+    c.line = L.polyline(got.flatMap(f => f.geometry ? f.geometry.rings.map(toLL) : []), {interactive: false, color: BASES[base][2], weight: 1.3, opacity: 1});
+  } catch (e) { c.failed = true; outlines.wait = true; setTimeout(() => outlines.wait = false, 3000); console.warn('Parcel lines:', e); }
+  c.busy = false; outlines();
+}
+function outlines() {
+  const on = $('lines').checked, near = map.getZoom() >= CFG.parcelZoom, want = new Set();
+  $('zoomtip').hidden = !on || near || S.step !== 0;
+  if (on && near) {
+    const b = map.getBounds();
+    for (let x = cellX(b.getWest()); x <= cellX(b.getEast()); x++) for (let y = cellY(b.getNorth()); y <= cellY(b.getSouth()); y++) want.add(x + ',' + y);
+  }
+  cells.forEach((c, k) => {
+    if (c.failed) { cells.delete(k); return; }              // try again on the next move
+    if (c.line && !want.has(k) && c.on) { c.line.remove(); c.on = false; }
+  });
+  want.forEach(k => {
+    let c = cells.get(k);
+    if (!c) { if (outlines.wait) return; cells.set(k, c = {}); const [x, y] = k.split(',').map(Number); loadCell(c, x, y); }
+    else if (c.line && !c.on) { c.line.addTo(map); if (c.line.bringToBack) c.line.bringToBack(); c.on = true; }
+  });
+}
+map.on('moveend', outlines);
+$('lines').onchange = outlines;
+
+function addParcel(f) {
+  const a = f.attributes;
+  if (!f.geometry || S.parcels.has(a.OBJECTID)) return;
+  if (S.parcels.size >= CFG.maxParcels) return say(`You can pick up to ${CFG.maxParcels} parcels. Draw an area for more.`);
+  S.parcels.set(a.OBJECTID, {no: a.Parcel_No || '', addr: (a.Address || '').trim() || 'No address', city: a.City || '', rings: f.geometry.rings, acres: acresOf(f.geometry.rings)});
+}
+async function pickAt(ll) {
+  const pt = [ll.lng, ll.lat];
+  for (const [id, p] of S.parcels) if (inside(pt, p.rings)) { S.parcels.delete(id); return changed(); }
+  if (map.getZoom() < 14) return say('Zoom in closer to pick a parcel.');
+  say('Finding parcel…');
+  try {
+    const j = await api(CFG.parcels + '/query', {where: '1=1', outFields: parcelFields, outSR: 4326, inSR: 4326, resultRecordCount: 1,
+      geometryType: 'esriGeometryPoint', spatialRel: 'esriSpatialRelIntersects', geometry: JSON.stringify({x: pt[0], y: pt[1], spatialReference: SR})});
+    if (!j.features.length) return say('No parcel there. Try another spot, or draw the area.');
+    addParcel(j.features[0]); changed();
+  } catch (e) { say('Couldn’t load that parcel. Try again.', 'no'); }
+}
+
+/* ===== DRAWING ===== */
+const layer = L.layerGroup().addTo(map);
+let rubber = null, dragging = false;
+const live = () => S.step === 0 && S.mode === 'draw';
+const snap = () => { S.hist.push(JSON.stringify([S.pts, S.closed])); if (S.hist.length > 100) S.hist.shift(); };
+const px = p => map.latLngToContainerPoint([p[1], p[0]]);
+const boxFrom = (a, b) => [a, [b[0], a[1]], b, [a[0], b[1]]];
+
+function drawClick(e) {
+  if (S.closed) return;
+  const p = [e.latlng.lng, e.latlng.lat], c = e.containerPoint;
+  if (S.shape === 'box') {
+    if (!S.pts.length) { snap(); S.pts = [p]; return changed(); }
+    if (c.distanceTo(px(S.pts[0])) < 8) return;
+    snap(); S.pts = boxFrom(S.pts[0], p); S.closed = true; rubber = null; return changed();
+  }
+  if (S.pts.length > 2 && c.distanceTo(px(S.pts[0])) < 16) return finish();
+  if (S.pts.length && c.distanceTo(px(S.pts[S.pts.length - 1])) < 6) return;   // 2nd half of a double-click
+  if (S.pts.length >= CFG.maxPoints) return finish();
+  snap(); S.pts.push(p); changed();
+}
+function finish() { if (!S.closed && S.shape === 'free' && S.pts.length > 2) { snap(); S.closed = true; rubber = null; changed(); } }
+function undo() { if (S.hist.length) { [S.pts, S.closed] = JSON.parse(S.hist.pop()); rubber = null; changed(); } }
+function clearDraw() { if (S.pts.length) { snap(); S.pts = []; S.closed = false; rubber = null; changed(); } }
+
+map.on('click', e => {
+  $('hits').hidden = true; baseMenu(false);
+  if (S.step !== 0) return;
+  S.mode === 'draw' ? drawClick(e) : pickAt(e.latlng);
+});
+map.on('dblclick', () => { if (live()) finish(); });
+map.on('mousemove', e => { if (live() && !S.closed && S.pts.length) { rubber = [e.latlng.lng, e.latlng.lat]; paint(); hud(); } });
+
+function handle(p, cls, size, drag) {
+  return L.marker([p[1], p[0]], {interactive: !!drag, draggable: !!drag, keyboard: false,
+    icon: L.divIcon({className: 'h ' + cls, iconSize: [size, size]})}).addTo(layer);
+}
+let shapeLyr;
+function paint() {
+  if (dragging) { shapeLyr.setLatLngs(toLL(S.pts)); return; }
+  layer.clearLayers();
+  const style = {interactive: false, color: '#4da3ff', weight: 3, fillColor: '#4da3ff', fillOpacity: .28};
+  if (S.mode === 'parcel') { S.parcels.forEach(p => L.polygon(p.rings.map(toLL), style).addTo(layer)); return; }
+  if (!S.pts.length) return;
+  if (S.closed) {
+    const bad = crosses(S.pts) || area() > maxAcres;
+    shapeLyr = L.polygon(toLL(S.pts), bad ? {...style, color: '#ff5a4d', fillColor: '#ff5a4d'} : style).addTo(layer);
+    if (S.step === 0) editHandles();
+    return;
+  }
+  let preview = S.pts;
+  if (rubber) preview = S.shape === 'box' ? boxFrom(S.pts[0], rubber) : [...S.pts, rubber];
+  if (preview.length > 2) L.polygon(toLL(preview), {...style, weight: 1.5, dashArray: '5 6', fillOpacity: .16}).addTo(layer);
+  if (S.shape === 'free') L.polyline(toLL(S.pts), {interactive: false, color: '#4da3ff', weight: 3}).addTo(layer);
+  if (rubber && S.shape === 'free') L.polyline(toLL([S.pts[S.pts.length - 1], rubber]), {interactive: false, color: '#fff', weight: 2, dashArray: '4 6'}).addTo(layer);
+  S.pts.forEach((p, i) => handle(p, i ? '' : 'first', i ? 12 : 18));
+}
+function editHandles() {
+  const n = S.pts.length, touch = matchMedia('(pointer:coarse)').matches, big = touch ? 24 : 16, sm = touch ? 18 : 11;
+  const wire = (m, start, idx) => {
+    m.on('dragstart', () => { snap(); start && start(); dragging = true; });
+    m.on('drag', () => { const l = m.getLatLng(); S.pts[idx] = [l.lng, l.lat]; paint(); hud(); });
+    m.on('dragend', () => { dragging = false; changed(); });
+  };
+  S.pts.forEach((p, i) => {
+    const m = handle(p, '', big, true); wire(m, null, i);
+    m.on('dblclick', () => { if (S.pts.length > 3) { snap(); S.pts.splice(i, 1); changed(); } });
+    if (n < 60) { const q = S.pts[(i + 1) % n];              // midpoints add a corner
+      wire(handle([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], 'mid', sm, true), () => S.pts.splice(i + 1, 0, p.slice()), i + 1); }
+  });
+}
+document.addEventListener('keydown', e => {
+  if (!live() || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+  if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') { e.preventDefault(); finish(); }
+  else if (e.key === 'Escape') clearDraw();
+  else if (e.key === 'Backspace' || (e.key.toLowerCase() === 'z' && (e.ctrlKey || e.metaKey))) { e.preventDefault(); undo(); }
+});
+$('undo').onclick = undo; $('finish').onclick = finish; $('clear').onclick = clearDraw;
+
+/* ===== UI REFRESH ===== */
+function hud() {
+  $('hud').hidden = !live(); if (!live()) return;
+  let a = area();
+  if (!S.closed && rubber) { const p = S.shape === 'box' ? boxFrom(S.pts[0], rubber) : [...S.pts, rubber]; a = p.length > 2 ? acresOf([p]) : 0; }
+  const over = a > maxAcres, cross = S.closed && crosses(S.pts), out = S.closed && S.cov === false, n = S.pts.length;
+  $('hudA').textContent = a ? fmtA(a) : S.shape === 'box' ? 'Draw a box' : 'Draw your area';
+  $('hudB').textContent = over ? 'Over the ' + fmtA(maxAcres) + ' limit' : cross ? 'Outline crosses itself' : out ? 'Outside the data coverage'
+    : S.closed ? 'Drag the dots to adjust'
+    : S.shape === 'box' ? (n ? 'Click the opposite corner' : 'Click one corner')
+    : n > 2 ? 'Click the yellow dot to close' : n ? 'Keep adding corners' : 'Click each corner on the map';
+  $('hudtxt').className = over || cross || out ? 'no' : '';
+  document.querySelector('#meter i').style.width = Math.min(100, a / maxAcres * 100) + '%';
+  $('finish').hidden = S.closed || S.shape === 'box'; $('finish').disabled = n < 3;
+  $('undo').disabled = !S.hist.length; $('clear').disabled = !n;
+}
+function say(t, cls) { $('status').textContent = t; $('status').className = cls || ''; }
+function refresh() {
+  paint(); hud();
+  const drawing = live() && !S.closed;
+  $('map').className = $('map').className.replace(/ ?(drawing|picking)/g, '') + (drawing ? ' drawing' : S.step === 0 && S.mode === 'parcel' ? ' picking' : '');
+  drawing ? map.doubleClickZoom.disable() : map.doubleClickZoom.enable();
+  all('[data-mode]').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === S.mode));
+  all('[data-shape]').forEach(b => b.setAttribute('aria-pressed', b.dataset.shape === S.shape));
+  $('shapes').hidden = S.mode !== 'draw';
+  $('how').textContent = S.mode === 'parcel' ? 'Search above, or zoom in and click parcels on the map. Click one again to remove it.'
+    : S.shape === 'box' ? 'Click two opposite corners. You can adjust the shape afterward.'
+    : 'Click each corner. Double-click or click the first dot to close the shape.';
+  const ul = $('picked'); ul.textContent = '';
+  if (S.mode === 'parcel') S.parcels.forEach((p, id) => {
+    const li = document.createElement('li'), d = document.createElement('div'), s = document.createElement('small'), x = document.createElement('button');
+    d.textContent = p.addr; s.textContent = [p.no, p.city].filter(Boolean).join(' · '); d.append(s);
+    x.type = 'button'; x.textContent = '×'; x.setAttribute('aria-label', 'Remove ' + p.addr);
+    x.onclick = () => { S.parcels.delete(id); changed(); };
+    li.append(d, x); ul.append(li);
+  });
+  if (!hasArea()) say('');
+  else { const w = problem(), a = fmtA(area());
+    w ? say(w, 'no') : S.cov === null ? say(a + ' selected. Checking coverage…') : say(a + ' selected', 'ok'); }
+}
+all('[data-mode]').forEach(b => b.onclick = () => {
+  S.mode = b.dataset.mode; rubber = null; changed(); outlines();
+  if (S.mode === 'draw' && mobile()) fold(true);
+});
+all('[data-shape]').forEach(b => b.onclick = () => {
+  if (S.shape !== b.dataset.shape) { S.shape = b.dataset.shape; if (S.pts.length) clearDraw(); S.hist = []; }
+  refresh(); if (mobile()) fold(true);
+});
+function fold(f) { $('panel').classList.toggle('folded', f); $('fold').textContent = f ? '▴' : '▾'; $('fold').setAttribute('aria-expanded', !f); }
+$('fold').onclick = () => fold(!$('panel').classList.contains('folded'));
+
+/* ===== SEARCH ===== */
+const SHORT = {STREET:'ST',ROAD:'RD',DRIVE:'DR',LANE:'LN',AVENUE:'AVE',BOULEVARD:'BLVD',COURT:'CT',CIRCLE:'CIR',PLACE:'PL',TRAIL:'TRL',PARKWAY:'PKWY',HIGHWAY:'HWY',TERRACE:'TER',NORTH:'N',SOUTH:'S',EAST:'E',WEST:'W'};
+let qTimer, qVer = 0, active = -1;
+$('q').oninput = () => { clearTimeout(qTimer); qTimer = setTimeout(search, 280); };
+$('q').onkeydown = e => {
+  const li = all('#hits li[role=option]');
+  if (e.key === 'Escape') return showHits(false);
+  if (e.key === 'Enter') { e.preventDefault(); if (!$('hits').hidden && li.length) li[Math.max(0, active)].click(); return; }
+  if (!li.length || !/^Arrow(Up|Down)$/.test(e.key)) return;
+  e.preventDefault(); active = (active + (e.key === 'ArrowDown' ? 1 : -1) + li.length) % li.length;
+  li.forEach((x, i) => x.setAttribute('aria-selected', i === active)); li[active].scrollIntoView({block: 'nearest'});
+  $('q').setAttribute('aria-activedescendant', li[active].id);
+};
+function showHits(v) { $('hits').hidden = !v; $('q').setAttribute('aria-expanded', v); if (!v) $('q').removeAttribute('aria-activedescendant'); }
+async function search() {
+  let t = $('q').value.toUpperCase().replace(/[%_<>,.]/g, ' ').replace(/\s+/g, ' ').trim();
+  const v = ++qVer; if (t.length < 3) return showHits(false);
+  const addr = t.split(' ').map((w, i) => i > 1 && SHORT[w] || w).join(' ').replace(/'/g, "''");   // keep "123 NORTH…" names intact
+  const pn = t.replace(/^([0-9A-Z]{6})(\d+)$/, '$1 $2').replace(/'/g, "''");                       // allow parcel numbers typed without the space
+  const box = $('hits'); active = -1;
+  try {
+    const j = await api(CFG.parcels + '/query', {where: `Address LIKE '%${addr}%' OR Parcel_No LIKE '${pn}%'`, outFields: parcelFields,
+      returnGeometry: false, resultRecordCount: 40, orderByFields: 'Address'});
+    if (v !== qVer) return;
+    const a = addr.replace(/''/g, "'"), rank = f => (f.attributes.Address || '').startsWith(a) ? 0 : 1;
+    const list = j.features.sort((x, y) => rank(x) - rank(y)).slice(0, 8);
+    box.textContent = '';
+    if (!list.length) { const li = document.createElement('li'); li.className = 'none'; li.textContent = 'No match. Try just the number and street name.'; box.append(li); }
+    list.forEach((f, i) => {
+      const li = document.createElement('li'), s = document.createElement('small'), at = f.attributes;
+      li.id = 'hit' + i; li.setAttribute('role', 'option'); li.setAttribute('aria-selected', false);
+      li.textContent = at.Address || 'No address'; s.textContent = [at.Parcel_No, at.City].filter(Boolean).join(' · '); li.append(s);
+      li.onclick = () => choose(at.OBJECTID); box.append(li);
+    });
+    showHits(true);
+  } catch (e) { if (v === qVer) { showHits(false); say('Search isn’t responding. Try again, or use the map.', 'no'); } }
+}
+async function choose(id) {
+  showHits(false); $('q').value = '';
+  try {
+    const j = await api(CFG.parcels + '/query', {objectIds: id, outFields: parcelFields, outSR: 4326});
+    const f = j.features[0]; if (!f || !f.geometry) return say('That parcel has no shape on the map.', 'no');
+    const b = L.latLngBounds(home), p = f.geometry.rings[0][0];
+    if (p[1] < b.getSouth() || p[1] > b.getNorth() || p[0] < b.getWest() || p[0] > b.getEast()) return say('That parcel is outside the City’s data coverage.', 'no');
+    fit(f.geometry.rings, 18);
+    if (S.mode === 'parcel') { addParcel(f); changed(); }     // in draw mode, search just moves the map
+  } catch (e) { say('Couldn’t load that parcel. Try again.', 'no'); }
+}
+
+/* ===== FORM ===== */
+const chips = (id, list) => list.forEach(t => {
+  const l = document.createElement('label'), i = document.createElement('input'), s = document.createElement('span');
+  i.type = 'checkbox'; i.value = t; s.textContent = t; l.append(i, s); document.querySelector(`#${id} .chips`).append(l);
+});
+const picked = id => all(`#${id} input:checked`).map(i => i.value);
+chips('needs', CFG.needs); chips('layers', CFG.layers);
+CFG.formats.forEach(t => $('fmt').add(new Option(t, t)));
+$('why').add(new Option('Choose one', '')); CFG.reasons.forEach(t => $('why').add(new Option(t, t)));
+const now = new Date(); $('by').min = new Date(now - now.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+const onlyOther = () => picked('needs').join() === 'Something else';
+$('needs').onchange = () => { $('notesreq').textContent = picked('needs').includes('Something else') ? '' : '(optional)'; };
+
+function clearErr() { all('.bad').forEach(e => { e.classList.remove('bad'); e.removeAttribute('aria-invalid'); }); $('formerr').hidden = true; }
+function fail(msg, el) {
+  $('formerr').textContent = msg; $('formerr').hidden = false;
+  if (el) { el.classList.add('bad'); el.setAttribute('aria-invalid', true); el.focus(); }
+  else $('formerr').scrollIntoView({block: 'nearest'});
+  return false;
+}
+function valid(step) {
+  clearErr();
+  if (step === 0) { const w = problem(); return w ? (say(w, 'no'), false) : true; }
+  if (step === 1) {
+    if (!picked('needs').length) return fail('Choose at least one thing you need.');
+    if (!$('why').value) return fail('Tell us what it’s for.', $('why'));
+    if (picked('needs').includes('Something else') && !clean($('notes').value)) return fail('Describe what you need.', $('notes'));
+  }
+  if (step === 2) {
+    if (!clean($('name').value)) return fail('Enter your name.', $('name'));
+    if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/.test($('email').value.trim())) return fail('Enter an email we can reply to.', $('email'));
+    if (!$('agree').checked) return fail('Check the box to confirm this isn’t an 811 locate.', $('agree'));
+  }
+  return true;
+}
+function go(n) {
+  S.step = n; clearErr();
+  all('[data-step]').forEach(s => s.hidden = +s.dataset.step !== n);
+  all('#steps li').forEach((l, i) => { l.className = i === n ? 'on' : i < n ? 'done' : ''; i === n ? l.setAttribute('aria-current', 'step') : l.removeAttribute('aria-current'); });
+  $('steps').hidden = n === 3; $('back').hidden = n === 0 || n === 3;
+  $('next').textContent = ['Next', 'Next', 'Submit request', 'Start another request'][n];
+  $('body').scrollTop = 0; fold(false);
+  if (n === 2) $('review').textContent = `${where()}, ${fmtA(area())}. ${picked('needs').join(', ')}.`;
+  refresh(); outlines();
+  if (n === 1 || n === 2) fit(rings(), 18);
+}
+const where = () => S.mode === 'draw' ? 'Drawn area' : S.parcels.size === 1 ? [...S.parcels.values()][0].addr : S.parcels.size + ' parcels';
+
+/* everything without its own field goes into Description (2000 max) */
+function describe() {
+  const L1 = [
+    'NEEDS: ' + picked('needs').join(', '),
+    picked('layers').length && 'SYSTEMS: ' + picked('layers').join(', '),
+    'FORMAT: ' + $('fmt').value,
+    'PURPOSE: ' + $('why').value,
+    $('by').value && 'NEEDED BY: ' + $('by').value,
+    'AREA: ' + (S.mode === 'draw' ? 'drawn, ' : S.parcels.size + ' parcel(s), ') + fmtA(area()) + (S.cov === 'unknown' ? ' (coverage not checked)' : ''),
+    clean($('notes').value) && 'DETAILS: ' + clean($('notes').value)
+  ].filter(Boolean).join('\n');
+  if (S.mode === 'draw') return L1.slice(0, 2000);
+  let out = L1 + '\nPARCELS: ', n = 0;
+  for (const p of S.parcels.values()) {
+    const t = (n ? '; ' : '') + clean(p.no + ' ' + p.addr);
+    if (out.length + t.length > 1970) { out += ` (+${S.parcels.size - n} more)`; break; }
+    out += t; n++;
+  }
+  return out.slice(0, 2000);
+}
+function payload() {
+  return {geometry: {rings: rings(), spatialReference: SR}, attributes: {
+    RequestType: onlyOther() ? 'Other' : 'GIS Request', Status: 'New', SubmittedDate: Date.now(), Description: describe(),
+    RequesterName: clean($('name').value), RequesterEmail: $('email').value.trim(),
+    RequesterPhone: clean($('phone').value) || null, Department: clean($('org').value) || null}};
+}
+async function submit() {
+  $('next').disabled = $('back').disabled = true; $('next').textContent = 'Sending…';
+  try {
+    const f = payload(); let id = '';
+    if ($('website').value || Date.now() - S.t0 < 4000) { /* bot: pretend it worked */ }
+    else if (DRY) { console.log('TEST payload', f); window.lastPayload = f; id = 'TEST'; }
+    else {
+      const r = (await api(CFG.requests + '/addFeatures', {features: JSON.stringify([f]), rollbackOnFailure: true})).addResults[0];
+      if (!r.success) throw new Error(r.error && r.error.description || 'Not saved');
+      id = r.objectId;
+    }
+    go(3);
+    $('donetxt').textContent = (id ? `Your request number is ${id}. ` : '') + `GIS staff will reach out at ${$('email').value.trim()}.`;
+    $('donehead').focus();
+  } catch (e) {
+    console.error(e); $('next').textContent = 'Submit request';
+    fail(e.name === 'AbortError' ? 'The connection timed out, so we can’t tell if your request went through. Check your signal, then submit again.'
+                                 : 'Your request wasn’t sent. Your answers are still here, so try again in a minute.');
+  } finally { $('next').disabled = $('back').disabled = false; }
+}
+function restart() {
+  S.parcels.clear(); S.pts = []; S.closed = false; S.hist = []; S.cov = null; S.ver++;
+  all('#needs input,#layers input').forEach(i => i.checked = false);
+  ['notes', 'by', 'why'].forEach(i => $(i).value = ''); $('fmt').selectedIndex = 0; $('agree').checked = false; $('notesreq').textContent = '(optional)';
+  go(0);
+}
+$('panel').onsubmit = async e => {
+  e.preventDefault(); if ($('next').disabled) return;
+  if (S.step === 3) return restart();
+  if (S.step === 0 && hasArea() && !problem() && S.cov === null) { clearTimeout(covTimer); $('next').disabled = true; await checkCov(); $('next').disabled = false; }
+  if (!valid(S.step)) return;
+  S.step === 2 ? submit() : go(S.step + 1);
+};
+$('panel').addEventListener('input', clearErr);
+$('back').onclick = () => go(S.step - 1);
+
+/* ===== THEME ===== */
+const root = document.documentElement;
+try { const t = localStorage.getItem('gisreq-theme'); if (t) root.dataset.theme = t; } catch (e) {}
+$('theme').onclick = () => {
+  const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme:dark)').matches;
+  root.dataset.theme = dark ? 'light' : 'dark';
+  try { localStorage.setItem('gisreq-theme', root.dataset.theme); } catch (e) {}
+};
+$('dry').hidden = !DRY;
+setBase(0); go(0); lock();
+let rsTimer; addEventListener('resize', () => {            // skip the phone keyboard opening
+  if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+  clearTimeout(rsTimer); rsTimer = setTimeout(() => relock(map.getZoom() <= map.getMinZoom()), 250);
+});
+</script>
+</body>
+</html>
